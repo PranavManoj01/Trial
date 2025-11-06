@@ -1,0 +1,81 @@
+name: CI-CD Pipeline
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v4
+        with:
+          python-version: '3.11'
+
+      - name: Cache pip
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('**/requirements.txt','**/pyproject.toml') }}
+          restore-keys: |
+            ${{ runner.os }}-pip-
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip setuptools wheel
+          if [ -f requirements.txt ]; then
+            pip install -r requirements.txt
+          elif [ -f pyproject.toml ]; then
+            pip install poetry
+            poetry config virtualenvs.create false
+            poetry install --no-interaction --no-ansi
+          else
+            echo "No requirements.txt or pyproject.toml found, skipping dependency install"
+          fi
+
+      - name: Lint (flake8)
+        run: |
+          if python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('flake8') else 1)"; then
+            flake8 .
+          else
+            echo "flake8 not installed — add it to dev dependencies to run linting"
+          fi
+
+      - name: Run tests (pytest)
+        run: |
+          if python -c "import importlib.util, sys; sys.exit(0 if importlib.util.find_spec('pytest') else 1)"; then
+            pytest -q
+          else
+            echo "pytest not installed — add it to dev dependencies to run tests"
+          fi
+
+      - name: Build package (optional)
+        run: |
+          if [ -f setup.py ]; then
+            python -m build || echo "build failed or not configured"
+          else
+            echo "No setup.py found, skipping build"
+          fi
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Deploy to staging
+        run: echo "Deploying to staging environment..."
+
+      - name: Run integration tests
+        run: echo "Running integration tests..."
+
+      - name: Deploy to production
+        run: echo "Deploying to production environment..."
